@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>可壓縮噴嘴流 Compressible Nozzle Flow</title>
+<style>
+:root{--bg:#0b1220;--card:#141e33;--card2:#1a2742;--ink:#e8eef8;--mut:#9db0cc;--acc:#ffb347;--acc2:#4fc3f7;--bad:#ff6b6b;--ok:#7ee2a0;--line:#2a3a5c}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI","Noto Sans TC",sans-serif;background:radial-gradient(1000px 500px at 80% -10%,#1d335c,var(--bg));color:var(--ink);line-height:1.55}
+.wrap{max-width:1080px;margin:0 auto;padding:18px 14px 40px}
+h1{font-size:clamp(24px,5vw,38px);margin:.2em 0 .1em}.sub{color:var(--mut);margin:0 0 14px}
+.grid{display:grid;grid-template-columns:1fr;gap:14px}@media(min-width:860px){.grid{grid-template-columns:330px 1fr}}
+.card{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.card h2{font-size:17px;margin:0 0 10px;color:var(--acc)}
+label{display:block;font-size:14px;color:var(--mut);margin:12px 0 4px}label b{color:var(--ink);float:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+select{width:100%;padding:9px;border-radius:9px;background:#0e1830;color:var(--ink);border:1px solid var(--line)}
+.btns{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+button{background:#24365c;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:7px 12px;cursor:pointer;font-size:13px}
+button:hover,button.on{background:var(--acc);color:#201503;border-color:var(--acc);font-weight:700}
+canvas{width:100%;height:auto;display:block;background:#0a1428;border:1px solid var(--line);border-radius:12px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:9px;margin-top:12px}
+.stat{background:#0e1830;border:1px solid var(--line);border-radius:12px;padding:10px}.stat .k{font-size:12px;color:var(--mut)}.stat .v{font-size:20px;font-weight:750;font-variant-numeric:tabular-nums}.stat .u{font-size:12px;color:var(--mut)}
+.regime{font-size:19px;font-weight:800;color:var(--acc)} .note{color:var(--mut);font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right}td:first-child,th:first-child{text-align:left}tr.hl td{color:var(--acc);font-weight:700}
+footer{color:var(--mut);font-size:12.5px;margin-top:18px;border-top:1px solid var(--line);padding-top:12px}
+.legend{font-size:12.5px;color:var(--mut);margin-top:6px}.sw{display:inline-block;width:18px;height:3px;vertical-align:middle;margin:0 4px 0 10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>🚀 可壓縮噴嘴流</h1>
+<p class="sub">Compressible Nozzle Flow — 收斂–擴散（C–D）噴嘴準一維等熵流、正震波定位與背壓流態全圖。拖動背壓，看壅塞、震波在擴散段內移動、過膨脹與膨脹不足如何依序出現。</p>
+<div class="grid">
+<section class="card">
+<h2>控制參數</h2>
+<label>出口／喉部面積比 A<sub>e</sub>/A<sub>t</sub> <b id="vAR"></b></label>
+<input id="inAR" type="range" min="1.1" max="6" step="0.01" value="2">
+<label>背壓比 p<sub>b</sub>/p<sub>0</sub> <b id="vPb"></b></label>
+<input id="inPb" type="range" min="0.01" max="1" step="0.001" value="0.30">
+<label>滯止壓力 p<sub>0</sub> (kPa) <b id="vP0"></b></label>
+<input id="inP0" type="range" min="100" max="1000" step="10" value="500">
+<label>滯止溫度 T<sub>0</sub> (K) <b id="vT0"></b></label>
+<input id="inT0" type="range" min="250" max="1200" step="10" value="300">
+<label>氣體（比熱比 γ，教學模型）</label>
+<select id="inGas">
+<option value="1.4" selected>空氣 γ = 1.40</option>
+<option value="1.66">氬氣 γ = 1.66（單原子近似）</option>
+<option value="1.3">燃燒產物 γ = 1.30（近似）</option>
+<option value="1.2">高溫氣體 γ = 1.20（近似）</option>
+</select>
+<h2 style="margin-top:18px">流態預設（依目前面積比計算）</h2>
+<div class="btns" id="presets">
+<button data-p="unchoked">未壅塞次音速</button>
+<button data-p="shock-in">震波在擴散段</button>
+<button data-p="shock-exit">震波在出口</button>
+<button data-p="over">過膨脹</button>
+<button data-p="design">設計點</button>
+<button data-p="under">膨脹不足</button>
+</div>
+<p class="note">喉部面積固定 A<sub>t</sub> = 10 cm²。模型假設：準一維、絕熱、無摩擦、理想氣體、γ 為常數；噴嘴外斜震波／膨脹扇僅以流態標示，不解析其二維結構（示意）。</p>
+</section>
+<section class="card">
+<div class="regime" id="regime">—</div>
+<p class="note" id="regimeDesc" style="margin:4px 0 10px"></p>
+<canvas id="cv" width="920" height="560" aria-label="噴嘴形狀與壓力馬赫數分布圖"></canvas>
+<div class="legend">上：噴嘴剖面（顏色＝馬赫數，紅線＝正震波）<span class="sw" style="background:#ffb347"></span>p/p₀<span class="sw" style="background:#4fc3f7"></span>馬赫數 M（下圖，右軸刻度以最大值標示）<span class="sw" style="background:#ff6b6b"></span>p<sub>b</sub>/p₀</div>
+<div class="stats" id="stats"></div>
+<h2 style="margin-top:18px">臨界背壓（由高至低）</h2>
+<table><thead><tr><th>界線</th><th>p<sub>b</sub>/p<sub>0</sub></th><th>出口馬赫數</th></tr></thead><tbody id="critBody"></tbody></table>
+<p class="note">面積–馬赫數關係 A/A* = (1/M)·[(2/(γ+1))(1+(γ−1)M²/2)]<sup>(γ+1)/(2(γ−1))</sup> 以二分法反解次／超音速兩支；震波位置以「震波後總壓損失 → 次音速擴散至出口壓力 = 背壓」迭代（二分法）求解。</p>
+</section>
+</div>
+<footer>免責聲明：本站為非營利教育用途之教學模型，結果為準一維等熵／正震波近似（示意），未含邊界層、分離、真實氣體與二維效應，不可作為工程設計或安全依據。</footer>
+</div>
+<script>
+(function(){
+"use strict";
+function areaRatio(M,gamma){
+  gamma=gamma||1.4; if(!(M>0))return Infinity;
+  var t=(2/(gamma+1))*(1+(gamma-1)/2*M*M);
+  return (1/M)*Math.pow(t,(gamma+1)/(2*(gamma-1)));
+}
+function machFromAreaRatio(AR,supersonic,gamma){
+  gamma=gamma||1.4; if(AR<=1)return 1;
+  var lo,hi;
+  if(supersonic){lo=1;hi=2;while(areaRatio(hi,gamma)<AR&&hi<200)hi*=1.6;}
+  else{lo=1e-7;hi=1;}
+  for(var i=0;i<90;i++){
+    var mid=(lo+hi)/2, a=areaRatio(mid,gamma);
+    if(supersonic){ if(a<AR)lo=mid; else hi=mid; }
+    else{ if(a>AR)lo=mid; else hi=mid; }
+  }
+  return (lo+hi)/2;
+}
+function isentropic(M,gamma){
+  gamma=gamma||1.4; var f=1+(gamma-1)/2*M*M;
+  return {pRatio:Math.pow(f,-gamma/(gamma-1)),TRatio:1/f,rhoRatio:Math.pow(f,-1/(gamma-1))};
+}
+function machFromPRatio(pRatio,gamma){ // p/p0 -> M (isentropic)
+  gamma=gamma||1.4; if(pRatio>=1)return 0;
+  return Math.sqrt(2/(gamma-1)*(Math.pow(1/pRatio,(gamma-1)/gamma)-1));
+}
+function normalShock(M1,gamma){
+  gamma=gamma||1.4; var g=gamma,m2=M1*M1;
+  var M2=Math.sqrt((1+(g-1)/2*m2)/(g*m2-(g-1)/2));
+  var p2p1=1+2*g/(g+1)*(m2-1);
+  var rho2rho1=(g+1)*m2/((g-1)*m2+2);
+  // p02/p01 = (p2/p1) * (p02/p2)/(p01/p1) via isentropic total-pressure ratios
+  var p02p01=p2p1*Math.pow(1+(g-1)/2*M2*M2,g/(g-1))/
+             Math.pow(1+(g-1)/2*m2,g/(g-1));
+  return {M1:M1,M2:M2,p2p1:p2p1,rho2rho1:rho2rho1,T2T1:p2p1/rho2rho1,p02p01:p02p01};
+}
+function criticalPressures(AR,gamma){
+  gamma=gamma||1.4;
+  var MeSup=machFromAreaRatio(AR,true,gamma);
+  var MeSub=machFromAreaRatio(AR,false,gamma);
+  var peDesign=isentropic(MeSup,gamma).pRatio;
+  var peSub=isentropic(MeSub,gamma).pRatio;
+  var shockExit=peDesign*normalShock(MeSup,gamma).p2p1;
+  return {MeSup:MeSup,MeSub:MeSub,peDesignRatio:peDesign,peSubRatio:peSub,shockAtExitRatio:shockExit};
+}
+var XT=0.38;
+function areaAtX(x,AR){
+  var Ain=Math.max(2.4,AR*0.85);
+  if(x<XT)return 1+(Ain-1)*Math.pow((XT-x)/XT,2);
+  return 1+(AR-1)*Math.pow((x-XT)/(1-XT),1.6);
+}
+function xFromDivergingArea(a,AR){
+  if(AR<=1)return XT;
+  return XT+(1-XT)*Math.pow(Math.max(0,Math.min(1,(a-1)/(AR-1))),1/1.6);
+}
+// exit pressure ratio if a normal shock stands where A_s/A_t = As (choked)
+function exitPRatioWithShockAt(As,AR,gamma){
+  var M1=machFromAreaRatio(As,true,gamma);
+  var sh=normalShock(M1,gamma);
+  var AeOverA2star=AR*sh.p02p01;
+  var Me=machFromAreaRatio(Math.max(1,AeOverA2star),false,gamma);
+  return {peRatio:sh.p02p01*isentropic(Me,gamma).pRatio,M1:M1,shock:sh,Me:Me};
+}
+function findShockArea(pbRatio,AR,gamma){
+  // pe decreases monotonically as shock moves downstream (As:1->AR)
+  var lo=1,hi=AR;
+  for(var i=0;i<90;i++){
+    var mid=(lo+hi)/2;
+    if(exitPRatioWithShockAt(mid,AR,gamma).peRatio>pbRatio)lo=mid;else hi=mid;
+  }
+  return (lo+hi)/2;
+}
+var REGIMES={
+ "no-flow":{zh:"無流動",desc:"背壓等於滯止壓力，沒有壓差驅動流動。"},
+ "subsonic-unchoked":{zh:"未壅塞：全程次音速",desc:"喉部馬赫數小於 1，質量流率隨背壓下降而增加；出口壓力等於背壓。"},
+ "choked-subsonic":{zh:"壅塞臨界：喉部音速、擴散段次音速",desc:"第一臨界背壓。喉部恰達 M = 1，擴散段如次音速擴壓器，出口仍為次音速。"},
+ "shock-inside":{zh:"壅塞：正震波站在擴散段內",desc:"喉部音速、擴散段先超音速加速，經正震波跳回次音速再擴壓至背壓。背壓越低，震波越往下游移動且越強。"},
+ "shock-at-exit":{zh:"壅塞：正震波恰在出口平面",desc:"震波被推到出口；再降低背壓，震波將離開噴嘴成為外流斜震波。"},
+ "overexpanded":{zh:"過膨脹（overexpanded）",desc:"噴嘴內全程等熵超音速至設計出口壓力（低於背壓），出口外以斜震波壓縮至背壓（外流僅示意）。"},
+ "design":{zh:"設計點：完全膨脹",desc:"出口壓力恰等於背壓，出口外無震波／膨脹扇，推力效率最佳。"},
+ "underexpanded":{zh:"膨脹不足（underexpanded）",desc:"出口壓力高於背壓，氣流在出口外以膨脹扇繼續膨脹（外流僅示意）；噴嘴內流場與設計點相同。"}
+};
+function solveNozzle(o){
+  o=o||{};
+  var AR=o.AR!=null?o.AR:2, pb=o.pbRatio!=null?o.pbRatio:0.3, gamma=o.gamma||1.4;
+  var p0=o.p0!=null?o.p0:500000, T0=o.T0!=null?o.T0:300, At=o.At!=null?o.At:0.001, R=o.R||287;
+  var crit=criticalPressures(AR,gamma);
+  var regime,Me,peRatio,Mt,mdotRatio,shock=null,shockArea=null,shockX=null;
+  var tol=0.0015;
+  if(pb>=0.9995){regime="no-flow";Me=0;peRatio=1;Mt=0;mdotRatio=0;}
+  else if(pb>crit.peSubRatio+tol){
+    regime="subsonic-unchoked";Me=machFromPRatio(pb,gamma);peRatio=pb;
+    mdotRatio=AR/areaRatio(Me,gamma);Mt=machFromAreaRatio(1/Math.max(mdotRatio,1e-9),false,gamma);
+  }else if(Math.abs(pb-crit.peSubRatio)<=tol){
+    regime="choked-subsonic";Me=crit.MeSub;peRatio=crit.peSubRatio;Mt=1;mdotRatio=1;
+  }else if(pb>crit.shockAtExitRatio+tol){
+    regime="shock-inside";Mt=1;mdotRatio=1;peRatio=pb;
+    shockArea=findShockArea(pb,AR,gamma);
+    var s=exitPRatioWithShockAt(shockArea,AR,gamma);
+    Me=s.Me;shock=s.shock;shockX=xFromDivergingArea(shockArea,AR);
+  }else if(Math.abs(pb-crit.shockAtExitRatio)<=tol){
+    regime="shock-at-exit";Mt=1;mdotRatio=1;shockArea=AR;shockX=1;
+    shock=normalShock(crit.MeSup,gamma);Me=shock.M2;peRatio=crit.shockAtExitRatio;
+  }else{
+    Mt=1;mdotRatio=1;Me=crit.MeSup;peRatio=crit.peDesignRatio;
+    if(Math.abs(pb-crit.peDesignRatio)<=tol)regime="design";
+    else regime=pb>crit.peDesignRatio?"overexpanded":"underexpanded";
+  }
+  var mdotChoked=p0*At/Math.sqrt(T0)*Math.sqrt(gamma/R)*
+    Math.pow(1+(gamma-1)/2,-(gamma+1)/(2*(gamma-1)));
+  var mdot=mdotRatio*mdotChoked;
+  var Te=T0*isentropic(Me,gamma).TRatio;
+  var Ve=Me*Math.sqrt(gamma*R*Te);
+  var Ae=AR*At;
+  var thrust=mdot*Ve+(peRatio-pb)*p0*Ae;
+  return {AR:AR,pbRatio:pb,gamma:gamma,p0:p0,T0:T0,At:At,regime:regime,
+    regimeZh:REGIMES[regime].zh,regimeDesc:REGIMES[regime].desc,
+    Me:Me,peRatio:peRatio,Mt:Mt,mdotRatio:mdotRatio,mdot:mdot,mdotChoked:mdotChoked,
+    Te:Te,Ve:Ve,thrust:thrust,shock:shock,shockAreaRatio:shockArea,shockX:shockX,
+    crit:crit,choked:mdotRatio>=0.999};
+}
+function profile(sol,N){
+  N=N||241;var pts=[],AR=sol.AR,gamma=sol.gamma;
+  for(var i=0;i<N;i++){
+    var x=i/(N-1),a=areaAtX(x,AR),M,pR;
+    if(sol.regime==="no-flow"){M=0;pR=1;}
+    else if(sol.regime==="subsonic-unchoked"){
+      M=machFromAreaRatio(a/Math.max(sol.mdotRatio,1e-9),false,gamma);
+      pR=isentropic(M,gamma).pRatio;
+    }else if(sol.regime==="choked-subsonic"){
+      M=machFromAreaRatio(a,false,gamma);pR=isentropic(M,gamma).pRatio;
+    }else if((sol.regime==="shock-inside"||sol.regime==="shock-at-exit")&&sol.shockX!=null&&x>sol.shockX){
+      var p02=sol.shock.p02p01;
+      M=machFromAreaRatio(Math.max(1,a*p02),false,gamma);
+      pR=p02*isentropic(M,gamma).pRatio;
+    }else{
+      M=machFromAreaRatio(a,x>XT,gamma);pR=isentropic(M,gamma).pRatio;
+    }
+    pts.push({x:x,areaRatio:a,M:M,pRatio:pR});
+  }
+  return pts;
+}
+// ---------- UI ----------
+function $(id){return document.getElementById(id);}
+var els={AR:$("inAR"),pb:$("inPb"),p0:$("inP0"),T0:$("inT0"),gas:$("inGas")};
+function fmt(v,d){return v==null||!isFinite(v)?"—":Number(v).toFixed(d);}
+function stat(k,v,u){return '<div class="stat"><div class="k">'+k+'</div><div class="v">'+v+' <span class="u">'+(u||"")+'</span></div></div>';}
+function current(){
+  return solveNozzle({AR:parseFloat(els.AR.value),pbRatio:parseFloat(els.pb.value),
+    p0:parseFloat(els.p0.value)*1000,T0:parseFloat(els.T0.value),gamma:parseFloat(els.gas.value)});
+}
+function draw(sol){
+  var cv=$("cv");if(!cv||!cv.getContext)return;
+  var ctx=null;try{ctx=cv.getContext("2d");}catch(e){}
+  if(!ctx)return;
+  var W=cv.width,H=cv.height;ctx.clearRect(0,0,W,H);
+  var pts=profile(sol,241),padL=56,padR=18,plotW=W-padL-padR;
+  // nozzle body
+  var cy=105,maxHalf=78;
+  var Ain=Math.max(2.4,sol.AR*0.85),aMax=Math.max(Ain,sol.AR);
+  function half(a){return 8+ (maxHalf-8)*Math.sqrt(a/aMax);}
+  for(var i=0;i<pts.length-1;i++){
+    var x0=padL+pts[i].x*plotW,x1=padL+pts[i+1].x*plotW+1;
+    var M=pts[i].M,t=Math.min(1,M/3);
+    ctx.fillStyle="rgb("+Math.round(60+195*t)+","+Math.round(140-40*t)+","+Math.round(220-170*t)+")";
+    var h=half(pts[i].areaRatio);
+    ctx.fillRect(x0,cy-h,Math.max(1,x1-x0),2*h);
+  }
+  ctx.strokeStyle="#e8eef8";ctx.lineWidth=2;ctx.beginPath();
+  pts.forEach(function(p,i){var x=padL+p.x*plotW,y=cy-half(p.areaRatio);i?ctx.lineTo(x,y):ctx.moveTo(x,y);});
+  pts.slice().reverse().forEach(function(p){ctx.lineTo(padL+p.x*plotW,cy+half(p.areaRatio));});
+  ctx.closePath();ctx.stroke();
+  ctx.fillStyle="#9db0cc";ctx.font="13px system-ui";
+  ctx.fillText("入口",padL,cy-maxHalf-10);ctx.fillText("喉部 M="+fmt(sol.Mt,2),padL+XT*plotW-28,cy-maxHalf-10);
+  ctx.fillText("出口",padL+plotW-30,cy-maxHalf-10);
+  if(sol.shockX!=null&&sol.regime==="shock-inside"){
+    var sx=padL+sol.shockX*plotW,sh=half(sol.shockAreaRatio);
+    ctx.strokeStyle="#ff5252";ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(sx,cy-sh);ctx.lineTo(sx,cy+sh);ctx.stroke();
+    ctx.fillStyle="#ff8a80";ctx.fillText("正震波 M₁="+fmt(sol.shock.M1,2),Math.min(sx+6,W-150),cy-sh-8);
+  }
+  // chart
+  var top=240,bot=H-44,ch=bot-top;
+  var Mmax=Math.max(1.2,sol.crit.MeSup*1.05);
+  ctx.strokeStyle="#2a3a5c";ctx.lineWidth=1;ctx.fillStyle="#9db0cc";
+  for(var gI=0;gI<=4;gI++){
+    var y=bot-ch*gI/4;ctx.beginPath();ctx.moveTo(padL,y);ctx.lineTo(padL+plotW,y);ctx.stroke();
+    ctx.fillText(fmt(gI/4,2),14,y+4);
+    ctx.fillText("M "+fmt(Mmax*gI/4,1),padL+plotW-52,y-4);
+  }
+  ctx.fillText("x / L →",padL+plotW-52,H-16);ctx.fillText("p/p₀",14,top-10);
+  // back pressure
+  var yb=bot-ch*Math.min(1,sol.pbRatio);
+  ctx.strokeStyle="#ff6b6b";ctx.setLineDash([6,5]);ctx.beginPath();ctx.moveTo(padL,yb);ctx.lineTo(padL+plotW,yb);ctx.stroke();ctx.setLineDash([]);
+  function line(key,scale,color){
+    ctx.strokeStyle=color;ctx.lineWidth=2.5;ctx.beginPath();
+    pts.forEach(function(p,i){var x=padL+p.x*plotW,y=bot-ch*Math.min(1,p[key]/scale);i?ctx.lineTo(x,y):ctx.moveTo(x,y);});
+    ctx.stroke();
+  }
+  line("pRatio",1,"#ffb347");line("M",Mmax,"#4fc3f7");
+}
+function render(){
+  var sol=current();
+  $("vAR").textContent=fmt(sol.AR,2);$("vPb").textContent=fmt(sol.pbRatio,3);
+  $("vP0").textContent=els.p0.value;$("vT0").textContent=els.T0.value;
+  $("regime").textContent=sol.regimeZh+(sol.choked?"　·　已壅塞":"");
+  $("regimeDesc").textContent=sol.regimeDesc;
+  var html="";
+  html+=stat("出口馬赫數 M_e",fmt(sol.Me,3),"");
+  html+=stat("出口壓力 p_e",fmt(sol.peRatio*sol.p0/1000,1),"kPa");
+  html+=stat("質量流率 ṁ",fmt(sol.mdot,3),"kg/s");
+  html+=stat("ṁ / ṁ_壅塞",fmt(sol.mdotRatio,3),"");
+  html+=stat("出口速度 V_e",fmt(sol.Ve,0),"m/s");
+  html+=stat("出口溫度 T_e",fmt(sol.Te,0),"K");
+  html+=stat("推力（近似）",fmt(sol.thrust,0),"N");
+  if(sol.shock)html+=stat("震波 M₁→M₂",fmt(sol.shock.M1,2)+"→"+fmt(sol.shock.M2,2),"p₂/p₁="+fmt(sol.shock.p2p1,2));
+  if(sol.shockAreaRatio)html+=stat("震波位置 A_s/A_t",fmt(sol.shockAreaRatio,3),"x/L="+fmt(sol.shockX,2));
+  $("stats").innerHTML=html;
+  var c=sol.crit;
+  var rows=[
+    ["第一臨界（壅塞起始，次音速出口）",c.peSubRatio,c.MeSub,"choked-subsonic"],
+    ["震波恰在出口",c.shockAtExitRatio,normalShock(c.MeSup,sol.gamma).M2,"shock-at-exit"],
+    ["設計點（完全膨脹）",c.peDesignRatio,c.MeSup,"design"]
+  ];
+  $("critBody").innerHTML=rows.map(function(r){
+    return '<tr'+(sol.regime===r[3]?' class="hl"':"")+'><td>'+r[0]+'</td><td>'+fmt(r[1],4)+'</td><td>'+fmt(r[2],3)+'</td></tr>';
+  }).join("");
+  draw(sol);
+  window.__app.state=sol;
+}
+["AR","pb","p0","T0","gas"].forEach(function(k){
+  els[k].addEventListener("input",render);els[k].addEventListener("change",render);
+});
+$("presets").addEventListener("click",function(ev){
+  var p=ev.target&&ev.target.getAttribute&&ev.target.getAttribute("data-p");
+  if(!p)return;
+  var c=criticalPressures(parseFloat(els.AR.value),parseFloat(els.gas.value)),pb;
+  if(p==="unchoked")pb=(1+c.peSubRatio)/2;
+  else if(p==="shock-in")pb=(c.peSubRatio+c.shockAtExitRatio)/2;
+  else if(p==="shock-exit")pb=c.shockAtExitRatio;
+  else if(p==="over")pb=Math.sqrt(c.peDesignRatio*c.shockAtExitRatio);
+  else if(p==="design")pb=c.peDesignRatio;
+  else pb=c.peDesignRatio/2;
+  els.pb.value=Math.max(0.01,Math.min(1,pb)).toFixed(3);
+  render();
+});
+window.__app={areaRatio:areaRatio,machFromAreaRatio:machFromAreaRatio,isentropic:isentropic,
+  machFromPRatio:machFromPRatio,normalShock:normalShock,criticalPressures:criticalPressures,
+  solveNozzle:solveNozzle,profile:profile,areaAtX:areaAtX,findShockArea:findShockArea,
+  exitPRatioWithShockAt:exitPRatioWithShockAt,state:null};
+render();
+})();
+</script>
+</body>
+</html>
